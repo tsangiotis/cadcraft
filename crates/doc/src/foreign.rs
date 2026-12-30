@@ -444,9 +444,9 @@ pub fn acis_dropped(d: &crate::Drawing, modern: bool) -> BTreeMap<String, usize>
 }
 
 /// The entities a DXF file holds: model space, layouts and block definitions. The writer saves
-/// xrefs as references: their blocks (and `xref|` ones) hold nothing in the file.
+/// xrefs as references: their blocks (and those that came with them) hold nothing in the file.
 fn saved_entities(d: &crate::Drawing) -> impl Iterator<Item = &std::sync::Arc<crate::Entity>> {
-    let own_blocks = d.blocks.values().filter(|b| b.xref_path.is_none() && !xref_dependent(&b.name));
+    let own_blocks = d.blocks.values().filter(|b| b.xref_path.is_none() && !of_own_xref(d, &b.name));
     let stores = std::iter::once(&d.model).chain(d.layouts.iter().map(|l| &l.entities)).chain(own_blocks.map(|b| &b.entities));
     stores.flat_map(|s| s.iter())
 }
@@ -581,6 +581,13 @@ fn material_name_group(tags: &[RawTag]) -> Option<usize> {
 /// symbols out, and the contents of xref blocks too ([`Block::xref_path`](crate::Block::xref_path)).
 pub fn xref_dependent(name: &str) -> bool {
     name.contains('|')
+}
+
+/// Whether a symbol came with one of this drawing's xrefs (`xref|name`, where `xref` is an xref
+/// block), so loading that xref brings it again. A name can hold a `|` without one: a drawing can
+/// keep blocks named `*U|REF` after the xref is gone, and nothing else has their contents.
+pub fn of_own_xref(d: &crate::Drawing, name: &str) -> bool {
+    name.split_once('|').and_then(|(xref, _)| d.block(xref)).is_some_and(|b| b.xref_path.is_some())
 }
 
 /// The records of a data store section's groups: each starts at a `0` group and runs to the next

@@ -81,6 +81,37 @@ fn xref_dependent_symbols_are_not_saved() {
     assert!(r.layer("Doors").is_some(), "the drawing's own symbols are");
 }
 
+/// A drawing can hold blocks and styles with a `|` in their names and no xref to load them from
+/// again (left when the xref went). They are its own: dropping them left the references to them
+/// drawing nothing.
+#[test]
+fn symbols_named_like_a_missing_xrefs_are_saved() {
+    let mut d = host();
+    for name in ["*U|REF1", "GONE|Door"] {
+        let mut b = Block::new(name);
+        b.anonymous = name.starts_with('*');
+        // Its own handle: a DWG finds an object by it, so two blocks can't share one line's.
+        b.entities.push(Entity { handle: d.new_handle(), ..line("0") });
+        d.blocks.insert(name.into(), Arc::new(b));
+        let mut ins = d.model.iter().find_map(|e| if let EntityKind::Insert(i) = &e.kind { Some(i.clone()) } else { None }).expect("insert");
+        ins.block = name.into();
+        d.add(&Space::Model, Common::default(), EntityKind::Insert(ins)).expect("add");
+    }
+    d.text_styles.push(TextStyle { name: "GONE|Notes".into(), ..TextStyle::default() });
+
+    cadcraft_io::dwg_worker::allow_in_process();
+    let dwg = cadcraft_io::write(&d, "a.dwg").expect("dwg");
+    for (format, r) in [("DXF", roundtrip(&d)), ("DWG", cadcraft_io::read(&dwg, "a.dwg").expect("reopen"))] {
+        let drawn = |i: &Insert| r.block(&i.block).is_some_and(|b| b.xref_path.is_some() || !b.entities.is_empty());
+        let held: Vec<_> = r.blocks.values().map(|b| (&b.name, b.entities.len())).collect();
+        let refs: Vec<_> = r.model.iter().filter_map(|e| if let EntityKind::Insert(i) = &e.kind { Some(i) } else { None }).collect();
+        assert_eq!(refs.len(), 4, "{format}");
+        assert!(refs.iter().all(|i| drawn(i)), "{format}: {held:?}");
+        assert!(r.text_styles.iter().any(|t| t.name == "GONE|Notes"), "{format}");
+        assert!(r.block("SITE|Tree").is_none(), "{format}: the xref brings this one again");
+    }
+}
+
 #[test]
 fn xref_layers_are_saved_as_dependent_layer_records() {
     // #886: an xref's layers keep the host's settings (AutoCAD's VISRETAIN = 1). DXF Reference,
