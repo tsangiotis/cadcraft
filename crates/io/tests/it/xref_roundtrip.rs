@@ -90,7 +90,8 @@ fn symbols_named_like_a_missing_xrefs_are_saved() {
     for name in ["*U|REF1", "GONE|Door"] {
         let mut b = Block::new(name);
         b.anonymous = name.starts_with('*');
-        b.entities.push(line("0"));
+        // Its own handle: a DWG finds an object by it, so two blocks can't share one line's.
+        b.entities.push(Entity { handle: d.new_handle(), ..line("0") });
         d.blocks.insert(name.into(), Arc::new(b));
         let mut ins = d.model.iter().find_map(|e| if let EntityKind::Insert(i) = &e.kind { Some(i.clone()) } else { None }).expect("insert");
         ins.block = name.into();
@@ -102,9 +103,10 @@ fn symbols_named_like_a_missing_xrefs_are_saved() {
     let dwg = cadcraft_io::write(&d, "a.dwg").expect("dwg");
     for (format, r) in [("DXF", roundtrip(&d)), ("DWG", cadcraft_io::read(&dwg, "a.dwg").expect("reopen"))] {
         let drawn = |i: &Insert| r.block(&i.block).is_some_and(|b| b.xref_path.is_some() || !b.entities.is_empty());
+        let held: Vec<_> = r.blocks.values().map(|b| (&b.name, b.entities.len())).collect();
         let refs: Vec<_> = r.model.iter().filter_map(|e| if let EntityKind::Insert(i) = &e.kind { Some(i) } else { None }).collect();
         assert_eq!(refs.len(), 4, "{format}");
-        assert!(refs.iter().all(|i| drawn(i)), "{format}: {:?}", refs.iter().map(|i| &i.block).collect::<Vec<_>>());
+        assert!(refs.iter().all(|i| drawn(i)), "{format}: {held:?}");
         assert!(r.text_styles.iter().any(|t| t.name == "GONE|Notes"), "{format}");
         assert!(r.block("SITE|Tree").is_none(), "{format}: the xref brings this one again");
     }
