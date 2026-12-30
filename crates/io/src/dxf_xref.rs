@@ -10,15 +10,18 @@
 use std::sync::Arc;
 
 use cadcraft_doc::Drawing;
+use cadcraft_doc::foreign::of_own_xref;
 
 /// Whether a symbol name belongs to an attached xref (`xref|name`).
 pub(crate) fn dependent(name: &str) -> bool {
     cadcraft_doc::foreign::xref_dependent(name)
 }
 
-/// The drawing as it is saved: xref blocks emptied, xref-dependent symbols other than layers and
-/// their linetypes dropped. `None` when the drawing has neither (it is saved as it is).
+/// The drawing as it is saved: xref blocks emptied, the symbols that came with its xrefs dropped,
+/// other than layers and their linetypes. A symbol with a `|` in its name and no such xref is the
+/// drawing's own and stays. `None` when the drawing has neither (it is saved as it is).
 pub(crate) fn saved_view(d: &Drawing) -> Option<Drawing> {
+    let dependent = |name: &str| of_own_xref(d, name);
     let has = d.blocks.values().any(|b| b.xref_path.is_some() || dependent(&b.name))
         || d.linetypes.iter().any(|l| dependent(&l.name))
         || d.text_styles.iter().any(|t| dependent(&t.name))

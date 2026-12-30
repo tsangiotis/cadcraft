@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use cadcraft_doc::foreign::{Foreign, ForeignKey, is_handle_group};
+use cadcraft_doc::foreign::{Foreign, ForeignKey, is_handle_group, of_own_xref};
 use cadcraft_doc::{DimStyle, Drawing, EntityKind, Handle, Layer, Layout, Linetype};
 use serde_json::Value;
 
@@ -40,7 +40,7 @@ pub(super) fn renames(d: &Drawing) -> BTreeMap<String, String> {
     let mut taken = HashSet::new();
     let mut second = Vec::new();
     let is_xref = |name: &&String| d.blocks.get(*name).is_some_and(|b| b.xref_path.is_some());
-    let (xrefs, others): (Vec<_>, Vec<_>) = d.blocks.keys().filter(|n| !crate::dxf_xref::dependent(n)).partition(is_xref);
+    let (xrefs, others): (Vec<_>, Vec<_>) = d.blocks.keys().filter(|n| !of_own_xref(d, n)).partition(is_xref);
     for name in xrefs.into_iter().chain(others) {
         let key = folded(name);
         if !key.starts_with("*PAPER_SPACE") && !taken.insert(key) {
@@ -157,7 +157,7 @@ pub(super) fn apart(d: &Drawing) -> Option<Drawing> {
         }
     }
     // The xrefs that still have their layers under their own names.
-    let mut xrefs: Vec<&String> = d.blocks.iter().filter(|(n, b)| b.xref_path.is_some() && !crate::dxf_xref::dependent(n)).map(|(n, _)| n).collect();
+    let mut xrefs: Vec<&String> = d.blocks.iter().filter(|(n, b)| b.xref_path.is_some() && !of_own_xref(d, n)).map(|(n, _)| n).collect();
     for (from, to) in &names {
         if d.blocks.get(from).is_some_and(|b| b.xref_path.is_some()) {
             xrefs.retain(|n| *n != from);
